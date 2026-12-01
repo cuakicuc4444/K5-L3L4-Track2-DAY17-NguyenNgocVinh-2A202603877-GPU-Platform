@@ -1,0 +1,7 @@
+{
+  "tag": "loader-workers2",
+  "data_wait_ms": 1.376519999894299,
+  "compute_ms": 21.581649000154357,
+  "time": 1796136142.945109,
+  "device": "cuda"
+}
