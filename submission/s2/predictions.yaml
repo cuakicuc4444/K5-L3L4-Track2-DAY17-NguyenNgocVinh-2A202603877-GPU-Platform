@@ -1,0 +1,8 @@
+# Section 2 · write this BEFORE `python run.py s2 matrix`. The run records when this file was saved.
+# check local suggests a worker count. Choose n_workers below before you predict.
+# matrix uses this count; an explicit --n must match it. Do not edit after measuring.
+# A number and one sentence of why. Wrong predictions cost nothing; missing reasoning does.
+n_workers: 8
+w1_route_cost:   {threads: 1.0, processes: 1.2, async: 1.0, why: "Threads có thể chạy nhiều lệnh cùng lúc. Processes cũng chạy nhiều lệnh cùng lúc nhưng tốn thêm thời gian khởi động Python worker. Async gọi subprocess.run trực tiếp nên phải chờ lệnh hiện tại xong trước khi chạy lệnh tiếp theo."}
+w2_checksum:     {threads: 1.0, processes: 0.8, async: 1.0, why: "Threads vẫn phải chờ tiến trình ghi xử lý từng bản ghi. Processes cũng chờ ở cùng chỗ và tốn thêm thời gian khởi động worker và chuyển bản ghi giữa các tiến trình. Async có thể chờ mà không chặn event loop, nhưng tốc độ vẫn do tiến trình ghi quyết định vì hầu hết thời gian nằm ở khâu ghi tệp."}
+w3_remote_call:  {threads: 4.0, processes: 3.2, async: 4.0, why: "Threads có thể chờ bốn bộ hẹn giờ cùng lúc. Processes làm được điều tương tự nhưng tốn thêm thời gian mở worker. Async dùng asyncio.sleep để bộ hẹn giờ này nhường event loop cho bộ khác trong lúc chờ."}
