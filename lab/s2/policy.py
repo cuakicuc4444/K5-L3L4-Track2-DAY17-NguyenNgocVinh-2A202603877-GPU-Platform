@@ -50,15 +50,31 @@ def policy_cpu(obs: Obs, mem: dict) -> int:
 
 
 def policy_queue(obs: Obs, mem: dict) -> int:
-    """TODO (section 2, stage 6): scale on the work that is waiting, not on CPU.
+    """Scale on queue pressure and wait for sustained idle before removing workers."""
+    current = max(MIN_WORKERS, obs.ready + obs.starting)
+    previous_t, previous_waiting = mem.get("queue_sample", (obs.t, obs.waiting))
+    mem["queue_sample"] = (obs.t, obs.waiting)
 
-    Things a good answer thinks about (no formula given on purpose):
-      * how much work one worker clears per decision interval
-      * workers that are still starting will help soon, but not now
-      * a burst that lasts less than one cold start
-      * scaling down too eagerly, then paying the cold start again
-    """
-    raise NotImplementedError("TODO: section 2, stage 6")
+    if obs.waiting:
+        mem.pop("idle_since", None)
+        elapsed = max(DECIDE_EVERY, obs.t - previous_t)
+        growth = (obs.waiting - previous_waiting) / elapsed
+
+        # A draining queue may be gone by the time a new worker is ready.
+        projected_waiting = max(0.0, obs.waiting + min(0.0, growth) * obs.cold_s)
+        if projected_waiting == 0 or obs.capacity <= 0:
+            return current
+
+        extra_rate = max(0.0, growth) + projected_waiting / DECIDE_EVERY
+        desired = obs.ready + math.ceil(extra_rate / obs.capacity)
+        # The target is a total, so pending workers already count toward it.
+        return min(MAX_WORKERS, max(current, desired))
+
+    idle_since = mem.setdefault("idle_since", obs.t)
+    cooldown = max(2 * DECIDE_EVERY, obs.cold_s)
+    if not obs.starting and obs.t - idle_since >= cooldown:
+        return max(MIN_WORKERS, current - 1)
+    return current
 
 
 POLICIES = {"cpu": policy_cpu, "queue": policy_queue}

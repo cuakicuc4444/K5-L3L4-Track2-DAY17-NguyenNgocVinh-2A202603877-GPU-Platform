@@ -1,0 +1,63 @@
+app:
+  name: "LogiX-VN Parcel Vision"
+  one_line: "Phân loại ảnh kiện hàng cho trạm phân loại tự động bằng ResNet-18."
+load:
+  peak_rps: 2400
+  peak_to_avg: 4
+  slo_p95_ms: 250
+  assumption_why: >-
+    Mở rộng từ một lên 100 camera. Mỗi camera gửi tối đa 24 ảnh crop mỗi giây khi
+    băng chuyền chạy nhanh. Kịch bản ngày giả định 4 giờ ở 2400 ảnh/s và 20 giờ
+    ở 240 ảnh/s, trung bình 600 ảnh/s. Mỗi request mang tham chiếu đến một ảnh.
+tiers:
+  - name: parcel-gateway
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 1000
+    target_util: 0.64
+    replicas_peak: 4
+    replicas_min: 2
+    latency_s: 0.025
+    in_flight: 60
+    cold_start_s: 3
+    scale_signal: concurrency
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: parcel-gpu-worker
+    kind: Deployment
+    bound: gpu
+    load_share: 1.0
+    per_replica_rps: 1480
+    target_util: 0.7
+    replicas_peak: 3
+    replicas_min: 2
+    latency_s: 0.075
+    in_flight: 180
+    cold_start_s: 12
+    scale_signal: queue_depth
+    gpu: {type: Tesla T4, per_replica: 1, sharing: dedicated}
+evidence:
+  from_s1:
+    X_gpu_img_s: 1975.0546236164382
+    T_cold_s: 0.2882372409999334
+  from_s2:
+    queue_policy_p95_wait_s: 1
+    cpu_policy_p95_wait_s: 121
+cost:
+  gpu_hour_usd: 0.35
+  gpu_hours_per_day_min: 48
+  gpu_hours_per_day_peak: 72
+  usd_per_1k_requests: 0.00035108
+failure_modes:
+  - what: "Ảnh crop đến nhanh hơn khả năng suy luận trong đợt dồn kiện."
+    detect: "Tuổi ảnh lâu nhất trong hàng đợi vượt 100 ms, theo dõi kèm số ảnh chờ và số pod Ready."
+    respond: "Tăng GPU worker theo backlog. Khi tuổi queue vượt 180 ms, yêu cầu camera giảm tần suất gửi ảnh lặp và chuyển kiện không có dự đoán đúng hạn sang luồng kiểm tra tay."
+  - what: "Ảnh từ một camera bị mờ hoặc vùng crop lệch khỏi băng chuyền."
+    detect: "Tỷ lệ crop lỗi hoặc dự đoán dưới ngưỡng tin cậy vượt 5% trong 5 phút theo camera_id."
+    respond: "Cô lập camera đó, hiệu chỉnh vùng crop và chuyển kiện của camera sang luồng kiểm tra tay đến khi chỉ số phục hồi."
+  - what: "Một ảnh được gửi lại sau khi camera mất kết nối hoặc broker redelivery."
+    detect: "Các bản ghi trùng khóa camera_id/frame_id hoặc một mã kiện nhận nhiều lần lệnh phân loại."
+    respond: "Ghi kết quả theo khóa duy nhất, phát lệnh điều hướng theo khóa duy nhất của kiện và ACK sau khi ghi kết quả bền vững."
+  - what: "GPU worker tải nhầm trọng số hoặc ánh xạ lớp khi rollout."
+    detect: "Kiểm tra checksum và bộ ảnh smoke test thất bại hoặc pod không qua /readyz."
+    respond: "Dừng nhận việc ở pod mới, dừng rollout và quay về image digest đã được kiểm thử."
